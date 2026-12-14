@@ -18,6 +18,13 @@ function normalizeBaseUrl(url, port) {
   return raw.replace(/\/+$/, '');
 }
 
+const DEFAULT_CORS_ORIGINS = 'http://localhost:5173,http://localhost:3000';
+
+function normalizeOrigin(origin) {
+  const trimmed = origin.trim();
+  return trimmed === '*' ? '*' : trimmed.replace(/\/+$/, '');
+}
+
 export function loadConfig(overrides = {}) {
   const port = parsePositiveInt(overrides.port ?? process.env.PORT, 5000);
   const rawDataFile = overrides.dataFile ?? process.env.DATA_FILE ?? './data/urls.json';
@@ -25,11 +32,20 @@ export function loadConfig(overrides = {}) {
     ? rawDataFile
     : path.resolve(backendRoot, rawDataFile);
 
-  const corsOriginRaw = overrides.corsOrigin ?? process.env.CORS_ORIGIN ?? 'http://localhost:5173';
-  const corsOrigins = corsOriginRaw
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
+  const rawCorsInput = overrides.corsOrigin ?? process.env.CORS_ORIGIN;
+  const corsOriginRaw =
+    typeof rawCorsInput === 'string' && rawCorsInput.trim().length > 0
+      ? rawCorsInput
+      : DEFAULT_CORS_ORIGINS;
+
+  const corsOrigins = Array.from(
+    new Set(
+      corsOriginRaw
+        .split(',')
+        .map(normalizeOrigin)
+        .filter(Boolean)
+    )
+  );
 
   return {
     port,

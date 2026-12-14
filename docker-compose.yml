@@ -1,0 +1,26 @@
+
+services:
+  backend:
+    build: ./backend
+    container_name: linkshrink-backend
+    ports:
+      - "5000:5000"
+    environment:
+      - PORT=5000
+      - DATA_FILE=/app/data/urls.json
+      - CORS_ORIGIN=http://localhost:3000,http://localhost:5173
+    volumes:
+      - linkshrink-data:/app/data
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    container_name: linkshrink-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  linkshrink-data:

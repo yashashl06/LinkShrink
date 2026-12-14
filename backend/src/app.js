@@ -5,18 +5,37 @@ import { createUrlRouter } from './routes/urlRoutes.js';
 export function createApp({ store, config }) {
   const app = express();
 
-  const allowAllOrigins = config.corsOrigins.includes('*');
-  app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin || allowAllOrigins || config.corsOrigins.includes(origin)) {
-          callback(null, true);
-          return;
-        }
-        callback(new Error(`Origin ${origin} is not allowed by CORS`));
-      },
-    })
-  );
+  const normalizedOrigins = (config.corsOrigins || []).map((origin) => {
+    const trimmed = String(origin).trim();
+    return trimmed === '*' ? '*' : trimmed.replace(/\/+$/, '');
+  });
+  const credentials = Boolean(config.corsCredentials);
+  const allowAllOrigins = !credentials && normalizedOrigins.includes('*');
+  const allowedOriginSet = new Set(normalizedOrigins.filter((origin) => origin !== '*'));
+
+  const corsOptions = {
+    origin(origin, callback) {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+
+      const normalizedRequestOrigin = origin.replace(/\/+$/, '');
+      if (allowAllOrigins || allowedOriginSet.has(normalizedRequestOrigin)) {
+        callback(null, true);
+        return;
+      }
+
+      callback(new Error('Origin is not allowed by CORS.'));
+    },
+    credentials,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    optionsSuccessStatus: 204,
+  };
+
+  app.use(cors(corsOptions));
+  app.options('*', cors(corsOptions));
 
   app.use(express.json({ limit: '16kb' }));
 
@@ -24,7 +43,7 @@ export function createApp({ store, config }) {
     if (error instanceof SyntaxError && 'body' in error) {
       return res.status(400).json({ error: 'Invalid JSON request body.' });
     }
-    if (error?.message?.includes('CORS')) {
+    if (error?.message === 'Origin is not allowed by CORS.') {
       return res.status(403).json({ error: error.message });
     }
     return next(error);

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/app.js';
+import { loadConfig } from '../src/config/env.js';
 import { JsonUrlStore } from '../src/storage/jsonStore.js';
 import { validateHttpUrl } from '../src/utils/urlValidator.js';
 
@@ -44,7 +45,7 @@ describe('LinkShrink Backend API', () => {
     const config = {
       port: 0,
       baseUrl: 'http://localhost:5000',
-      corsOrigins: ['http://localhost:5173'],
+      corsOrigins: ['http://localhost:5173', 'http://localhost:3000'],
       dataFile,
       shortCodeLength: 7,
     };
@@ -120,5 +121,102 @@ describe('LinkShrink Backend API', () => {
     assert.equal(res.status, 404);
     const body = await res.json();
     assert.equal(body.code, 'doesNotExist99');
+  });
+
+  it('allows CORS requests and OPTIONS preflight from http://localhost:3000 and http://localhost:5173', async () => {
+    for (const origin of ['http://localhost:3000', 'http://localhost:5173']) {
+      const healthRes = await fetch(`${baseUrl}/api/health`, {
+        headers: { Origin: origin },
+      });
+      assert.equal(healthRes.status, 200);
+      assert.equal(healthRes.headers.get('access-control-allow-origin'), origin);
+
+      const preflightRes = await fetch(`${baseUrl}/api/shorten`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': 'POST',
+          'Access-Control-Request-Headers': 'Content-Type',
+        },
+      });
+      assert.equal(preflightRes.status, 204);
+      assert.equal(preflightRes.headers.get('access-control-allow-origin'), origin);
+      assert.match(preflightRes.headers.get('access-control-allow-methods') || '', /POST/);
+      assert.match(
+        preflightRes.headers.get('access-control-allow-headers') || '',
+        /Content-Type/i
+      );
+    }
+  });
+
+  it('rejects disallowed CORS origins with 403', async () => {
+    const res = await fetch(`${baseUrl}/api/urls`, {
+      headers: { Origin: 'http://unauthorized.example.com' },
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get('access-control-allow-origin'), null);
+  });
+});
+
+describe('CORS configuration', () => {
+  it('includes both localhost:5173 and localhost:3000 by default and respects overrides', () => {
+    const prevCorsOrigin = process.env.CORS_ORIGIN;
+    try {
+      delete process.env.CORS_ORIGIN;
+      const defaultConfig = loadConfig();
+      assert.deepEqual(defaultConfig.corsOrigins, [
+        'http://localhost:5173',
+        'http://localhost:3000',
+      ]);
+
+      const customConfig = loadConfig({
+        corsOrigin: 'http://localhost:3000/, https://app.example.com/',
+      });
+      assert.deepEqual(customConfig.corsOrigins, [
+        'http://localhost:3000',
+        'https://app.example.com',
+      ]);
+    } finally {
+      if (prevCorsOrigin === undefined) {
+        delete process.env.CORS_ORIGIN;
+      } else {
+        process.env.CORS_ORIGIN = prevCorsOrigin;
+      }
+    }
+  });
+
+  it('disallows wildcard origin when credentials are enabled', async () => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'linkshrink-cors-'));
+    const dataFile = path.join(tempDir, 'urls.json');
+    const store = new JsonUrlStore(dataFile);
+    await store.init();
+
+    const app = createApp({
+      store,
+      config: {
+        port: 0,
+        baseUrl: 'http://localhost:5000',
+        corsOrigins: ['*'],
+        corsCredentials: true,
+        dataFile,
+        shortCodeLength: 7,
+      },
+    });
+
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, () => resolve(s));
+    });
+
+    try {
+      const port = server.address().port;
+      const res = await fetch(`http://127.0.0.1:${port}/api/health`, {
+        headers: { Origin: 'http://localhost:3000' },
+      });
+      assert.equal(res.status, 403);
+      assert.equal(res.headers.get('access-control-allow-origin'), null);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
   });
 });
