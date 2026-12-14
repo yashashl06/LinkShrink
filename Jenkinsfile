@@ -20,14 +20,22 @@ pipeline {
         CI = 'true'
         // Public browser-accessible backend URL baked into the Vite production bundle.
         VITE_API_BASE_URL = 'http://localhost:5000'
+        // Isolated per-build Docker CLI config so LocalSystem discovers plugins in C:\ProgramData\Docker\cli-plugins.
+        DOCKER_CONFIG = "${WORKSPACE}\\.docker-ci"
     }
 
     stages {
-        // Stage 1: Pull the latest source code from the configured Git/GitHub repository.
+        // Stage 1: Pull the latest source code and verify Git, Node.js, npm, Docker CLI, Compose, Buildx, and daemon connectivity.
         stage('Checkout Source Code') {
             steps {
                 checkout scm
-                bat 'git --version && node -v && npm -v && docker --version && docker compose version'
+                bat '''
+                    if not exist "%DOCKER_CONFIG%" mkdir "%DOCKER_CONFIG%"
+                    if exist "C:\\ProgramData\\Docker\\cli-plugins\\docker-compose.exe" (
+                        powershell -NoProfile -Command "$cfg = @{ cliPluginsExtraDirs = @('C:\\ProgramData\\Docker\\cli-plugins') } | ConvertTo-Json; Set-Content -Path (Join-Path $env:DOCKER_CONFIG 'config.json') -Value $cfg -Encoding ASCII"
+                    )
+                    git --version && node -v && npm -v && docker --version && docker compose version && docker buildx version && docker info --format "Docker Server: {{.ServerVersion}}"
+                '''
             }
         }
 
@@ -77,6 +85,10 @@ pipeline {
     }
 
     post {
+        always {
+            // Remove temporary CI Docker config directory so the workspace remains clean.
+            bat 'if exist ".docker-ci" rmdir /s /q ".docker-ci"'
+        }
         success {
             echo 'LinkShrink CI pipeline completed: backend tests passed, frontend built, and Docker images built.'
         }
