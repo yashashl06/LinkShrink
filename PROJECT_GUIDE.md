@@ -41,7 +41,7 @@ LinkShrink is a full-stack URL-shortening application. A user submits a valid HT
 Browser
   |
   v
-React + Vite frontend (http://localhost:3000 with Docker)
+React + Vite frontend (http://localhost:3001 with Docker)
   |
   | HTTP requests
   v
@@ -144,7 +144,7 @@ docker compose logs
 
 Open the application:
 
-* Frontend: http://localhost:3000
+* Frontend: http://localhost:3001
 * Backend health endpoint: http://localhost:5000/api/health
 
 To stop the services:
@@ -178,7 +178,7 @@ For manual, non-Docker development, copy the example files to `.env` in their re
 
 ### Browser test
 
-1. Open http://localhost:3000.
+1. Open http://localhost:3001.
 2. Enter a valid URL beginning with `http://` or `https://`.
 3. Submit it and confirm that a short URL is displayed.
 4. Open the short URL and confirm that it redirects to the original destination.
